@@ -7,7 +7,10 @@ version = 1
 # Computer-generated files and other files which cannot be copyrighted
 [[annotations]]
 path = [
-    ".github/renovate.json"
+    ".github/renovate.json",
+    ".python-version",
+    "molecule/**/requirements.yml",
+    "molecule/requirements.txt"
 ]
 SPDX-FileCopyrightText = "NONE"
 SPDX-License-Identifier = "CC0-1.0"

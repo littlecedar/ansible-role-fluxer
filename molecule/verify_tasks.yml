@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Joshua Ross
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+# The role is not included in this playbook, so its defaults are not in
+# scope. Reading defaults/main.yml directly ties the version assertion
+# below.
+- name: Load the role defaults
+  ansible.builtin.include_vars:
+    file: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/defaults/main.yml"
+    name: fluxer_defaults
+
+- name: Wait for the Fluxer systemd services to become active (up to 300s each)
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+  register: fluxer_services
+  until: fluxer_services.status.ActiveState == 'active'
+  retries: 60
+  delay: 5
+  loop: "{{ fluxer_verify_units }}"
+  # So that giving up is reported by the assertion below rather than as a
+  # wall of systemd unit properties.
+  failed_when: false
+
+# `Restart=always` in the systemd unit means that even a container which crashes
+# and gets restarted reads as active here, so this is a precondition rather than
+# a result.
+- name: Assert the Fluxer systemd services are active
+  ansible.builtin.assert:
+    that: fluxer_services.results | map(attribute='status.ActiveState') | unique | list == ['active']
+    fail_msg: >-
+      Not every service is active:
+      {{ dict(fluxer_verify_units | zip(fluxer_services.results | map(attribute='status.ActiveState'))) }}
+    success_msg: "Every systemd service is active"
+
+- name: Retrieve the Fluxer systemd services log for debugging
+  when: fluxer_debug_service_enabled | bool
+  ansible.builtin.command:
+    cmd: "journalctl --no-pager --output=cat --unit={{ item }}"
+  changed_when: false
+  loop: "{{ fluxer_verify_units }}"
+
+# /_health is Fluxer's readiness probe: it answers 200/OK only after the
+# bundled PostgreSQL and the application are ready.
+- name: Wait for Fluxer to report itself healthy (up to 300s)
+  ansible.builtin.uri:
+    url: "{{ fluxer_verify_base_url }}/_health"
+    method: GET
+    status_code: [200]
+    return_content: true
+  register: fluxer_health
+  until: fluxer_health.status == 200 and fluxer_health.content is search('OK')
+  retries: 60
+  delay: 5
+  # So that giving up is reported by the assertion below rather than as a
+  # wall of systemd unit properties.
+  failed_when: false
+
+- name: Assert Fluxer reports itself healthy
+  ansible.builtin.assert:
+    that:
+      - fluxer_health.status == 200
+      - fluxer_health.content is search('OK')
+    fail_msg: "Fluxer did not report itself healthy: {{ fluxer_health.content | default('no response') }}"
+    success_msg: "Fluxer reports itself healthy"
+
+- name: Query the Fluxer API health endpoint
+  ansible.builtin.uri:
+    url: "{{ fluxer_verify_base_url }}/api/v1/_health"
+    method: GET
+    status_code: [200]
+    return_content: true
+  register: fluxer_api_health
+
+- name: Assert the Fluxer API health endpoint responds
+  ansible.builtin.assert:
+    that: fluxer_api_health.status == 200
+    fail_msg: "The Fluxer API health endpoint returned {{ fluxer_api_health.status | default('no response') }}"
+    success_msg: "The Fluxer API health endpoint responds"
+
+- name: Wait for the Fluxer container health command to report ready (up to 300s)
+  ansible.builtin.command:
+    cmd: docker exec fluxer fluxerd health
+  register: fluxer_container_health
+  until: fluxer_container_health.rc == 0 and fluxer_container_health.stdout is search('ready')
+  retries: 60
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+- name: Assert the Fluxer container health command reports ready
+  ansible.builtin.assert:
+    that:
+      - fluxer_container_health.rc == 0
+      - fluxer_container_health.stdout is search('ready')
+    fail_msg: >-
+      Fluxer container health command failed: rc={{ fluxer_container_health.rc | default('unknown') }},
+      stdout={{ fluxer_container_health.stdout | default('') }},
+      stderr={{ fluxer_container_health.stderr | default('') }}
+    success_msg: "Fluxer container health command reports ready"
+
+- name: Inspect the Fluxer container
+  ansible.builtin.command:
+    cmd: docker container inspect fluxer
+  register: fluxer_container_raw
+  changed_when: false
+
+- name: Establish the Fluxer container facts
+  ansible.builtin.set_fact:
+    fluxer_container: "{{ (fluxer_container_raw.stdout | from_json)[0] }}"
+
+- name: Read the Fluxer systemd unit the role rendered
+  ansible.builtin.slurp:
+    src: /etc/systemd/system/fluxer.service
+  register: fluxer_systemd_unit
+
+- name: Read the Fluxer environment file the role rendered
+  ansible.builtin.slurp:
+    src: /fluxer/env
+  register: fluxer_env_file
+
+- name: Assert the rendered systemd unit matches the role configuration
+  vars:
+    fluxer_verify_unit_contents: "{{ fluxer_systemd_unit.content | b64decode }}"
+  ansible.builtin.assert:
+    that:
+      - "'--user=' ~ fluxer_uid ~ ':' ~ fluxer_gid in fluxer_verify_unit_contents"
+      - "'--name=' ~ fluxer_defaults.fluxer_identifier in fluxer_verify_unit_contents"
+      - "'--mount type=bind,src=/' ~ fluxer_defaults.fluxer_identifier ~ '/data,dst=/var/lib/fluxer' in fluxer_verify_unit_contents"
+    fail_msg: "The rendered systemd unit does not match the expected configuration"
+    success_msg: "The rendered systemd unit matches the expected configuration"
+
+- name: Assert the rendered environment file matches the role configuration
+  vars:
+    fluxer_verify_env_contents: "{{ fluxer_env_file.content | b64decode }}"
+  ansible.builtin.assert:
+    that:
+      - "'FLUXER_DOMAIN=localhost' in fluxer_verify_env_contents"
+      - "'FLUXER_EDGE_MODE=proxy' in fluxer_verify_env_contents"
+    fail_msg: "The rendered environment file does not match the expected configuration"
+    success_msg: "The rendered environment file matches the expected configuration"
+
+- name: Assert the running Fluxer container uses the role's default image
+  vars:
+    fluxer_verify_expected_image: >-
+      {{ fluxer_defaults.fluxer_container_image_registry_prefix_upstream_default }}fluxerapp/fluxer:{{ fluxer_defaults.fluxer_version }}
+  ansible.builtin.assert:
+    that:
+      - fluxer_container.State.Running | bool
+      - fluxer_container.Config.Image == fluxer_verify_expected_image
+    fail_msg: >-
+      The Fluxer container is running {{ fluxer_container.Config.Image | default('unknown') }},
+      expected {{ fluxer_verify_expected_image }}
+    success_msg: "The Fluxer container is running {{ fluxer_container.Config.Image }}"

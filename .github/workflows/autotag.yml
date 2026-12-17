@@ -5,8 +5,14 @@
 ---
 name: Autotag releases
 
+# Tagging waits for the `molecule` workflow to succeed on `main`, so a commit
+# that fails tests is never released.
 on:  # yamllint disable-line rule:truthy
-  push:
+  workflow_run:
+    workflows:
+      - molecule
+    types:
+      - completed
     branches:
       - main
   workflow_dispatch:
@@ -18,6 +24,15 @@ jobs:
   autotag:
     name: Autotag
     runs-on: ubuntu-26.04
+
+    # Only tag after a successful Molecule run for a push to main, or when
+    # manually dispatched.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (
+        github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+      )
 
     # Tag numbers are derived from the tags that already exist, so two commits
     # landing close together must not be looked at simultaneously - they would
@@ -32,6 +47,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7.0.0
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - name: Determine the next tag
