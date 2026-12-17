@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Joshua Ross
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Fail if required Fluxer settings are not defined
+  ansible.builtin.fail:
+    msg: >-
+      You need to define a required configuration setting (`{{ item }}`).
+      Set it in `vars.yml`; see `docs/configuring-fluxer.md` for details.
+  when: "lookup('vars', item, default='') | string | length == 0"
+  loop:
+    - fluxer_identifier
+    - fluxer_uid
+    - fluxer_gid
+
+- name: Fail if fluxer_domain is not defined
+  ansible.builtin.fail:
+    msg: >-
+      You need to define a required configuration setting (`fluxer_domain`).
+      Set `fluxer_hostname` (or `fluxer_domain` directly) in `vars.yml`.
+  when: fluxer_domain | string | length == 0
+
+- name: Fail if fluxer_domain contains a URL scheme
+  ansible.builtin.fail:
+    msg: >-
+      fluxer_domain (`{{ fluxer_domain }}`) must be a bare hostname or IP address,
+      without a scheme such as `https://`.
+  when: "'://' in fluxer_domain"
+
+- name: Fail if fluxer_edge_mode is invalid
+  ansible.builtin.fail:
+    msg: >-
+      fluxer_edge_mode (`{{ fluxer_edge_mode }}`) must be one of `proxy`, `tunnel`, or `bundled`.
+  when: fluxer_edge_mode not in ['proxy', 'tunnel', 'bundled']
+
+- name: Fail if fluxer_edge_mode is bundled while Traefik labels are enabled
+  ansible.builtin.fail:
+    msg: >-
+      fluxer_edge_mode is `bundled`, which makes Fluxer serve HTTPS on ports 80 and 443 itself,
+      but fluxer_container_labels_traefik_enabled is true.
+      Set `fluxer_container_labels_traefik_enabled: false` or use `fluxer_edge_mode: proxy`.
+  when:
+    - fluxer_edge_mode == 'bundled'
+    - fluxer_container_labels_traefik_enabled | bool
+
+- name: Fail if fluxer_container_http_port is not 80 in bundled edge mode
+  ansible.builtin.fail:
+    msg: >-
+      fluxer_container_http_port (`{{ fluxer_container_http_port }}`) must be 80 in bundled edge mode,
+      because Fluxer serves its own HTTPS listener on port 80 inside the container.
+  when:
+    - fluxer_edge_mode == 'bundled'
+    - fluxer_container_http_port | int != 80
+
+- name: Run if Traefik is enabled
+  when: fluxer_container_labels_traefik_enabled | bool
+  block:
+    - name: Fail if Traefik settings required for Fluxer are not defined
+      ansible.builtin.fail:
+        msg: >-
+          You need to define a required configuration setting (`{{ item.name }}`).
+      when: "item.when | bool and lookup('vars', item.name, default='') | string | length == 0"
+      loop:
+        - { "name": "fluxer_container_labels_traefik_hostname", "when": true }
+        - { "name": "fluxer_container_labels_traefik_path_prefix", "when": true }
+        - { "name": "fluxer_container_labels_traefik_middleware_basic_auth_users", "when": "{{ fluxer_container_labels_traefik_middleware_basic_auth_enabled }}" }
+
+    # We ensure it doesn't end with a slash, because we handle both (slash and no-slash).
+    # Knowing that `fluxer_container_labels_traefik_path_prefix` does not end with a slash
+    # ensures we know how to set these routes up without having to do "does it end with a slash" checks elsewhere.
+    - name: Fail if fluxer_container_labels_traefik_path_prefix ends with a slash
+      ansible.builtin.fail:
+        msg: >-
+          fluxer_container_labels_traefik_path_prefix (`{{ fluxer_container_labels_traefik_path_prefix }}`)
+          must either be `/` or not end with a slash (e.g. `/fluxer`).
+      when: "fluxer_container_labels_traefik_path_prefix != '/' and fluxer_container_labels_traefik_path_prefix[-1] == '/'"
+
+- name: Check existence of Fluxer secrets path
+  ansible.builtin.stat:
+    path: "{{ fluxer_container_secrets_path_host }}"
+  register: fluxer_container_secrets_path_stat
+  when: fluxer_container_secrets_path_host | string | length > 0
+
+- name: Fail if Fluxer secrets path does not exist
+  ansible.builtin.fail:
+    msg: >-
+      fluxer_container_secrets_path_host (`{{ fluxer_container_secrets_path_host }}`) does not exist.
+      Create the directory and put the secret files in it, readable by UID/GID {{ fluxer_uid }}:{{ fluxer_gid }}.
+  when:
+    - fluxer_container_secrets_path_host | string | length > 0
+    - not (fluxer_container_secrets_path_stat.stat.exists | default(false) | bool)

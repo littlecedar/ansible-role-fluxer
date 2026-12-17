@@ -1,0 +1,63 @@
+{#
+SPDX-FileCopyrightText: 2026 Joshua Ross
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+#}
+
+[Unit]
+Description=Fluxer ({{ fluxer_identifier }})
+{% for service in fluxer_systemd_required_services_list %}
+Requires={{ service }}
+After={{ service }}
+{% endfor %}
+{% for service in fluxer_systemd_wanted_services_list %}
+Wants={{ service }}
+{% endfor %}
+DefaultDependencies=no
+
+[Service]
+Type=simple
+Environment="HOME={{ devture_systemd_docker_base_systemd_unit_home_path }}"
+ExecStartPre={{ devture_systemd_docker_base_host_command_sh }} -c '{{ fluxer_container_cleanup_command | trim | replace("\n", " ") }}'
+
+ExecStartPre={{ devture_systemd_docker_base_host_command_docker }} create \
+      --rm \
+      --name={{ fluxer_identifier }} \
+      --log-driver=none \
+      --user={{ fluxer_uid }}:{{ fluxer_gid }} \
+      --cap-drop=ALL \
+      --network={{ fluxer_container_network }} \
+      {% if fluxer_container_http_host_bind_port | string | length > 0 %}
+      -p {{ fluxer_container_http_host_bind_port }}:{{ fluxer_container_http_port }} \
+      {% endif %}
+      --env-file={{ fluxer_base_path }}/env \
+      --label-file={{ fluxer_base_path }}/labels \
+      --mount type=bind,src={{ fluxer_data_path }},dst=/var/lib/fluxer \
+      {% if fluxer_container_secrets_path_host | string | length > 0 %}
+      --mount type=bind,src={{ fluxer_container_secrets_path_host }},dst=/run/secrets,readonly \
+      {% endif %}
+      {% for arg in fluxer_container_extra_arguments %}
+      {{ arg }} \
+      {% endfor %}
+      {{ fluxer_container_image }} \
+      {% for arg in fluxer_process_extra_arguments %}
+      {{ arg }} \
+      {% endfor %}
+
+{% if fluxer_container_network != 'host' %}
+{% for network in fluxer_container_additional_networks %}
+ExecStartPre={{ devture_systemd_docker_base_host_command_docker }} network connect {{ network }} {{ fluxer_identifier }}
+{% endfor %}
+{% endif %}
+
+ExecStart={{ devture_systemd_docker_base_host_command_docker }} start --attach {{ fluxer_identifier }}
+
+ExecStop=-{{ devture_systemd_docker_base_host_command_sh }} -c '{{ devture_systemd_docker_base_host_command_docker }} stop -t {{ fluxer_container_stop_grace_time_seconds }} {{ fluxer_identifier }} 2>/dev/null || true'
+ExecStop=-{{ devture_systemd_docker_base_host_command_sh }} -c '{{ devture_systemd_docker_base_host_command_docker }} rm {{ fluxer_identifier }} 2>/dev/null || true'
+
+Restart=always
+RestartSec=30
+SyslogIdentifier={{ fluxer_identifier }}
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,210 @@
+# SPDX-FileCopyrightText: 2026 Joshua Ross
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+# Project source code URL: https://github.com/fluxerapp/fluxer
+
+fluxer_enabled: true
+
+fluxer_identifier: fluxer
+fluxer_base_path: "/{{ fluxer_identifier }}"
+fluxer_data_path: "{{ fluxer_base_path }}/data"
+
+# renovate: datasource=docker depName=ghcr.io/fluxerapp/fluxer versioning=semver
+fluxer_version: 2026.1217.10828
+
+fluxer_uid: ""
+fluxer_gid: ""
+
+# The hostname at which Fluxer is served.
+fluxer_hostname: ""
+
+# The domain or IP address Fluxer runs on (`FLUXER_DOMAIN`).
+# Defaults to `fluxer_hostname`; override it when Fluxer should use another
+# address, such as a public IP in a home network.
+fluxer_domain: "{{ fluxer_hostname }}"
+
+# The path at which Fluxer is served.
+# This value must either be `/` or not end with a slash (e.g. `/fluxer`).
+fluxer_path_prefix: /
+
+# How web traffic reaches Fluxer (`FLUXER_EDGE_MODE`):
+# - `proxy`: Fluxer serves plain HTTP on port 8080 for Traefik or another reverse proxy.
+# - `tunnel`: Fluxer serves plain HTTP on port 8080 for a tunnel such as Cloudflare Tunnel.
+# - `bundled`: Fluxer serves HTTPS itself on ports 80 and 443, without a reverse proxy.
+fluxer_edge_mode: proxy
+
+# Whether voice and video calls are enabled (`FLUXER_LIVEKIT_ENABLED`).
+# When enabled, the role publishes the voice ports (7881/tcp and 7882/udp).
+fluxer_livekit_enabled: true
+
+# The public IP address voice and video use (`FLUXER_LIVEKIT_NODE_IP`), when
+# Fluxer cannot find it by itself. Leave empty to let Fluxer discover it.
+fluxer_livekit_node_ip: ""
+
+# How Fluxer was installed (`FLUXER_INSTALL_METHOD`), which picks the upgrade
+# command shown in the admin panel. Set to an empty string to omit it.
+fluxer_install_method: docker
+
+fluxer_container_image: "{{ fluxer_container_image_registry_prefix }}fluxerapp/fluxer:{{ fluxer_container_image_tag }}"
+fluxer_container_image_tag: "{{ fluxer_version }}"
+fluxer_container_image_registry_prefix: "{{ fluxer_container_image_registry_prefix_upstream }}"
+fluxer_container_image_registry_prefix_upstream: "{{ fluxer_container_image_registry_prefix_upstream_default }}"
+fluxer_container_image_registry_prefix_upstream_default: ghcr.io/
+
+# The base container network. It will be auto-created by this role if it doesn't exist already.
+fluxer_container_network: "{{ fluxer_identifier }}"
+
+# Control if the container network is deleted on uninstalling.
+fluxer_container_network_deletion_enabled: true
+
+# Control if the base path (including the data path, unless it is stored elsewhere) is deleted on uninstalling.
+fluxer_base_path_deletion_enabled: true
+
+# Specify how the container publishes its HTTP port (as defined by `fluxer_container_http_port`).
+#
+# Takes an "<ip>:<port>" or "<port>" value (e.g. "127.0.0.1:8080"), or empty string to not expose.
+# In `bundled` mode it defaults to "80", in `tunnel` mode to "127.0.0.1:8080", and in `proxy` mode to "".
+fluxer_container_http_host_bind_port: "{{ '80' if fluxer_edge_mode == 'bundled' else ('127.0.0.1:8080' if fluxer_edge_mode == 'tunnel' else '') }}"
+
+# The HTTP port number in the container.
+fluxer_container_http_port: "{{ 80 if fluxer_edge_mode == 'bundled' else 8080 }}"
+
+# A list of additional container networks that the container would be connected to.
+# The role does not create these networks, so make sure they already exist.
+# Use this to expose this container to another reverse proxy, which runs in a different container network.
+fluxer_container_additional_networks: "{{ fluxer_container_additional_networks_auto + fluxer_container_additional_networks_custom }}"
+fluxer_container_additional_networks_auto: []
+fluxer_container_additional_networks_custom: []
+
+# fluxer_container_labels_traefik_enabled controls whether labels to assist a Traefik reverse-proxy will be attached to the container.
+# See `../templates/labels.j2` for details.
+#
+# To inject your own other container labels, see `fluxer_container_labels_additional_labels_custom`.
+fluxer_container_labels_traefik_enabled: "{{ fluxer_edge_mode == 'proxy' }}"
+fluxer_container_labels_traefik_docker_network: "{{ fluxer_container_network }}"
+fluxer_container_labels_traefik_hostname: "{{ fluxer_hostname }}"
+# The path prefix must either be `/` or not end with a slash (e.g. `/fluxer`).
+fluxer_container_labels_traefik_path_prefix: "{{ fluxer_path_prefix }}"
+fluxer_container_labels_traefik_rule: "Host(`{{ fluxer_container_labels_traefik_hostname }}`){% if fluxer_container_labels_traefik_path_prefix != '/' %} && PathPrefix(`{{ fluxer_container_labels_traefik_path_prefix }}`){% endif %}"
+fluxer_container_labels_traefik_priority: 0
+fluxer_container_labels_traefik_entrypoints: web-secure
+fluxer_container_labels_traefik_tls: "{{ fluxer_container_labels_traefik_entrypoints != 'web' }}"
+fluxer_container_labels_traefik_tls_certResolver: default  # noqa var-naming
+fluxer_container_labels_traefik_middleware_basic_auth_enabled: false
+# See: https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/basicauth/
+fluxer_container_labels_traefik_middleware_basic_auth_users: ""
+
+# Controls which additional headers to attach to all HTTP requests.
+# To add your own custom request headers, use `fluxer_container_labels_traefik_additional_request_headers_custom`
+fluxer_container_labels_traefik_additional_request_headers: "{{ fluxer_container_labels_traefik_additional_request_headers_auto | combine(fluxer_container_labels_traefik_additional_request_headers_custom) }}"
+fluxer_container_labels_traefik_additional_request_headers_auto: {}
+fluxer_container_labels_traefik_additional_request_headers_custom: {}
+
+# Controls which additional headers to attach to all HTTP responses.
+# To add your own custom response headers, use `fluxer_container_labels_traefik_additional_response_headers_custom`
+fluxer_container_labels_traefik_additional_response_headers: "{{ fluxer_container_labels_traefik_additional_response_headers_auto | combine(fluxer_container_labels_traefik_additional_response_headers_custom) }}"
+fluxer_container_labels_traefik_additional_response_headers_auto: {}
+fluxer_container_labels_traefik_additional_response_headers_custom: {}
+
+# fluxer_container_labels_additional_labels contains a multiline string with additional labels to add to the container label file.
+# See `../templates/labels.j2` for details.
+# To add your own custom labels, use `fluxer_container_labels_additional_labels_custom`
+#
+# Example:
+# fluxer_container_labels_additional_labels_custom:
+#   - my.label=1
+#   - another.label="here"
+fluxer_container_labels_additional_labels: "{{ fluxer_container_labels_additional_labels_auto + fluxer_container_labels_additional_labels_custom }}"
+fluxer_container_labels_additional_labels_auto: []
+fluxer_container_labels_additional_labels_custom: []
+
+# Specifies how often the container health-check will run.
+#
+# Fluxer's image ships its own health-check. This value is kept for compatibility
+# with the MASH role contract.
+fluxer_container_health_interval: "{{ '5s' if (fluxer_container_labels_traefik_enabled | bool) else '60s' }}"
+
+# A list of extra arguments to pass to the container (`docker create` command).
+# The auto list publishes the ports that Fluxer needs beyond its HTTP port:
+# 443/tcp and 443/udp in `bundled` mode, and the voice ports 7881/tcp and 7882/udp
+# when voice is enabled.
+fluxer_container_extra_arguments: "{{ fluxer_container_extra_arguments_auto + fluxer_container_extra_arguments_custom }}"
+fluxer_container_extra_arguments_auto: "{{ (['--publish=443:443', '--publish=443:443/udp'] if fluxer_edge_mode == 'bundled' else []) + (['--publish=7881:7881', '--publish=7882:7882/udp'] if (fluxer_livekit_enabled | bool) else []) }}"
+fluxer_container_extra_arguments_custom: []
+
+# A list of extra arguments to pass to the process inside the container
+# Example: ['--SOME_ARGUMENT']
+fluxer_process_extra_arguments: "{{ fluxer_process_extra_arguments_auto + fluxer_process_extra_arguments_custom }}"
+fluxer_process_extra_arguments_auto: []
+fluxer_process_extra_arguments_custom: []
+
+# Optional host directory with secret files, mounted read-only at `/run/secrets`
+# in the container. Use it with Fluxer's `_FILE` settings, such as
+# `FLUXER_EMAIL_SMTP_PASSWORD_FILE=/run/secrets/smtp-password`.
+# The files must be readable by `fluxer_uid`:`fluxer_gid`.
+fluxer_container_secrets_path_host: ""
+
+# List of systemd services that the Fluxer systemd service depends on
+fluxer_systemd_required_services_list: "{{ fluxer_systemd_required_services_list_default + fluxer_systemd_required_services_list_auto + fluxer_systemd_required_services_list_custom }}"
+fluxer_systemd_required_services_list_default: "{{ [devture_systemd_docker_base_docker_service_name] if devture_systemd_docker_base_docker_service_name else [] }}"
+fluxer_systemd_required_services_list_auto: []
+fluxer_systemd_required_services_list_custom: []
+
+# List of systemd services that the Fluxer systemd service wants
+fluxer_systemd_wanted_services_list: "{{ fluxer_systemd_wanted_services_list_default + fluxer_systemd_wanted_services_list_auto + fluxer_systemd_wanted_services_list_custom }}"
+fluxer_systemd_wanted_services_list_default: []
+fluxer_systemd_wanted_services_list_auto: []
+fluxer_systemd_wanted_services_list_custom: []
+
+# Controls how long to wait for the container to stop gracefully before killing it.
+# Fluxer needs 130 seconds so its bundled PostgreSQL can shut down cleanly.
+fluxer_container_stop_grace_time_seconds: 130
+
+# Controls how long the pre-start cleanup should wait for stale container-name release
+# before failing startup explicitly.
+fluxer_container_cleanup_timeout_seconds: "{{ devture_systemd_docker_base_container_cleanup_timeout_seconds }}"
+
+# Controls the delay between pre-start cleanup retries.
+fluxer_container_cleanup_retry_delay_seconds: "{{ devture_systemd_docker_base_container_cleanup_retry_delay_seconds }}"
+
+# Shell command used in the systemd pre-start phase to deterministically remove a stale
+# container and wait until Docker releases its name.
+fluxer_container_cleanup_command: |
+  i=0;
+  while [ "$i" -lt {{ fluxer_container_cleanup_timeout_seconds }} ]; do
+  {{ devture_systemd_docker_base_host_command_docker }} stop -t {{ fluxer_container_stop_grace_time_seconds }} {{ fluxer_identifier }} >/dev/null 2>&1 || true;
+  {{ devture_systemd_docker_base_host_command_docker }} rm -f {{ fluxer_identifier }} >/dev/null 2>&1 || true;
+  if {{ devture_systemd_docker_base_host_command_docker }} container inspect {{ fluxer_identifier }} >/dev/null 2>&1; then
+  i=$((i + 1));
+  sleep {{ fluxer_container_cleanup_retry_delay_seconds }};
+  continue;
+  fi;
+  if {{ devture_systemd_docker_base_host_command_docker }} info >/dev/null 2>&1; then
+  exit 0;
+  fi;
+  echo "Failed to query Docker daemon while cleaning up {{ fluxer_identifier }}" >&2;
+  exit 1;
+  done;
+  echo "Failed to remove stale container {{ fluxer_identifier }} after {{ fluxer_container_cleanup_timeout_seconds }} attempts" >&2;
+  exit 1
+
+# Specify the timezone
+fluxer_environment_variables_tz: UTC
+
+# Additional environment variables.
+# Use this for any other Fluxer setting, including `_FILE` settings that point
+# at files under `/run/secrets` (see `fluxer_container_secrets_path_host`).
+fluxer_environment_variables_additional_variables: ""
+
+# fluxer_restart_necessary controls whether the Fluxer systemd
+# service will be restarted (when true) or merely started (when false) by the
+# systemd service manager role (when conditional restart is enabled).
+#
+# This value is automatically computed during installation based on whether
+# any configuration files, the systemd service file, or the container image changed,
+# or whether the running container was created from an older configuration or image.
+# The default of `false` means "no restart needed" — appropriate when the role's
+# installation tasks haven't run (e.g., due to --tags skipping them).
+fluxer_restart_necessary: false

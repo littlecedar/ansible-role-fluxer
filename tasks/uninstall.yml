@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Joshua Ross
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Check existence of Fluxer systemd service
+  ansible.builtin.stat:
+    path: "{{ devture_systemd_docker_base_systemd_path }}/{{ fluxer_identifier }}.service"
+  register: fluxer_service_stat
+
+- name: Uninstall Fluxer systemd services and files
+  when: fluxer_service_stat.stat.exists | bool
+  block:
+    - name: Ensure Fluxer systemd service is stopped
+      ansible.builtin.service:
+        name: "{{ fluxer_identifier }}"
+        state: stopped
+        enabled: false
+        daemon_reload: true
+
+    - name: Ensure Fluxer systemd service does not exist
+      ansible.builtin.file:
+        path: "{{ devture_systemd_docker_base_systemd_path }}/{{ fluxer_identifier }}.service"
+        state: absent
+
+    - name: Ensure Fluxer container network does not exist
+      when: fluxer_container_network_deletion_enabled | bool and fluxer_container_network != 'host'
+      block:
+        - name: Ensure Fluxer container network does not exist via community.docker.docker_network
+          when: devture_systemd_docker_base_container_network_creation_method == 'ansible-module'
+          community.docker.docker_network:
+            name: "{{ fluxer_container_network }}"
+            state: absent
+          register: fluxer_network_deletion_result_ansible_module
+
+        - name: Ensure Fluxer container network does not exist via ansible.builtin.command
+          when: devture_systemd_docker_base_container_network_creation_method == 'command'
+          ansible.builtin.command:
+            cmd: >-
+              {{ devture_systemd_docker_base_host_command_docker }} network rm
+              {{ fluxer_container_network }}
+          register: fluxer_network_deletion_result_command
+          changed_when: fluxer_container_network in fluxer_network_deletion_result_command.stdout
+          failed_when: fluxer_network_deletion_result_command.rc != 0 and 'not found' not in fluxer_network_deletion_result_command.stderr
+
+    - name: Ensure Fluxer path does not exist
+      when: fluxer_base_path_deletion_enabled | bool
+      ansible.builtin.file:
+        path: "{{ fluxer_base_path }}"
+        state: absent

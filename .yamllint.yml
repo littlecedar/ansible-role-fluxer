@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Joshua Ross
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+rules:
+  line-length: disable
+  empty-lines:
+    max: 1

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Joshua Ross
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+profile: production # min, basic, moderate, safety, shared, production
+
+skip_list:
+  - yaml[line-length]
+
+offline: true

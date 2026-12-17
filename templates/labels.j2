@@ -1,0 +1,65 @@
+{#
+SPDX-FileCopyrightText: 2026 Joshua Ross
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+#}
+
+{% if fluxer_container_labels_traefik_enabled | bool %}
+traefik.enable=true
+
+{% if fluxer_container_labels_traefik_docker_network | string | length > 0 %}
+traefik.docker.network={{ fluxer_container_labels_traefik_docker_network }}
+{% endif %}
+
+{% set middlewares = [] %}
+
+{% if fluxer_container_labels_traefik_middleware_basic_auth_enabled | bool %}
+{% set middlewares = middlewares + [fluxer_identifier + '-basic-auth'] %}
+traefik.http.middlewares.{{ fluxer_identifier }}-basic-auth.basicauth.users={{ fluxer_container_labels_traefik_middleware_basic_auth_users }}
+{% endif %}
+
+{% if fluxer_container_labels_traefik_path_prefix != '/' %}
+traefik.http.middlewares.{{ fluxer_identifier }}-slashless-redirect.redirectregex.regex=^(https?://[^/]+{{ fluxer_container_labels_traefik_path_prefix | regex_escape }})$
+traefik.http.middlewares.{{ fluxer_identifier }}-slashless-redirect.redirectregex.replacement=${1}/
+{% set middlewares = middlewares + [fluxer_identifier + '-slashless-redirect'] %}
+{% endif %}
+
+{% if fluxer_container_labels_traefik_path_prefix != '/' %}
+traefik.http.middlewares.{{ fluxer_identifier }}-strip-prefix.stripprefix.prefixes={{ fluxer_container_labels_traefik_path_prefix }}
+{% set middlewares = middlewares + [fluxer_identifier + '-strip-prefix'] %}
+{% endif %}
+
+{% if fluxer_container_labels_traefik_additional_request_headers.keys() | length > 0 %}
+{% for name, value in fluxer_container_labels_traefik_additional_request_headers.items() %}
+traefik.http.middlewares.{{ fluxer_identifier }}-add-request-headers.headers.customrequestheaders.{{ name }}={{ value }}
+{% endfor %}
+{% set middlewares = middlewares + [fluxer_identifier + '-add-request-headers'] %}
+{% endif %}
+
+{% if fluxer_container_labels_traefik_additional_response_headers.keys() | length > 0 %}
+{% for name, value in fluxer_container_labels_traefik_additional_response_headers.items() %}
+traefik.http.middlewares.{{ fluxer_identifier }}-add-response-headers.headers.customresponseheaders.{{ name }}={{ value }}
+{% endfor %}
+{% set middlewares = middlewares + [fluxer_identifier + '-add-response-headers'] %}
+{% endif %}
+
+traefik.http.routers.{{ fluxer_identifier }}.rule={{ fluxer_container_labels_traefik_rule }}
+{% if fluxer_container_labels_traefik_priority | int > 0 %}
+traefik.http.routers.{{ fluxer_identifier }}.priority={{ fluxer_container_labels_traefik_priority }}
+{% endif %}
+traefik.http.routers.{{ fluxer_identifier }}.service={{ fluxer_identifier }}
+{% if middlewares | length > 0 %}
+traefik.http.routers.{{ fluxer_identifier }}.middlewares={{ middlewares | join(',') }}
+{% endif %}
+traefik.http.routers.{{ fluxer_identifier }}.entrypoints={{ fluxer_container_labels_traefik_entrypoints }}
+traefik.http.routers.{{ fluxer_identifier }}.tls={{ fluxer_container_labels_traefik_tls | bool | to_json }}
+{% if fluxer_container_labels_traefik_tls | bool %}
+traefik.http.routers.{{ fluxer_identifier }}.tls.certResolver={{ fluxer_container_labels_traefik_tls_certResolver }}
+{% endif %}
+
+traefik.http.services.{{ fluxer_identifier }}.loadbalancer.server.port={{ fluxer_container_http_port }}
+{% endif %}
+
+{% for arg in fluxer_container_labels_additional_labels %}
+{{ arg }}
+{% endfor %}
