@@ -12,7 +12,7 @@ fluxer_base_path: "/{{ fluxer_identifier }}"
 fluxer_data_path: "{{ fluxer_base_path }}/data"
 
 # renovate: datasource=docker depName=ghcr.io/fluxerapp/fluxer versioning=semver
-fluxer_version: 2026.1217.200741
+fluxer_version: 2026.1218.34340
 
 fluxer_uid: ""
 fluxer_gid: ""
