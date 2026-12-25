@@ -6,6 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Fluxer Ansible role
 
+[![Autotag releases](https://github.com/littlecedar/ansible-role-fluxer/actions/workflows/autotag.yml/badge.svg)](https://github.com/littlecedar/ansible-role-fluxer/actions/workflows/autotag.yml)[![molecule](https://github.com/littlecedar/ansible-role-fluxer/actions/workflows/molecule.yml/badge.svg)](https://github.com/littlecedar/ansible-role-fluxer/actions/workflows/molecule.yml)[![pre-commit](https://github.com/littlecedar/ansible-role-fluxer/actions/workflows/pre-commit.yml/badge.svg)](https://github.com/littlecedar/ansible-role-fluxer/actions/workflows/pre-commit.yml)
+
 This is an [Ansible](https://www.ansible.com/) role which installs [Fluxer](https://github.com/fluxerapp/fluxer) to run as a [Docker](https://www.docker.com/) container wrapped in a systemd service.
 
 This role *implicitly* depends on:
